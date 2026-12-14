@@ -79,6 +79,13 @@ pub data SeekOption =
   | SEEK_CUR
   | SEEK_END
 
+pub method toInt opt =
+  match opt with
+  | SEEK_SET => 0
+  | SEEK_CUR => 1
+  | SEEK_END => 2
+  end
+
 ## ## Standard file descriptors
 
 {## Standard input file ##}
@@ -175,8 +182,9 @@ pub let writeFile ((File {fd}) : File [Wr, _] IO) str =
   (extern dbl_writeFile : Int -> String ->[IO] Result Int OsErr) fd str
 
 {## Writes a string to a file. Calls `~onError` on failure. ##}
-pub let writeFileErr {~onError} ((File {fd=f}) : File [Wr, _] IO) s =
-  ((extern dbl_writeFile : Int -> String ->[IO] Result Int OsErr) f s).unwrapErr
+pub let writeFileErr {~onError} ((File {fd}) : File [Wr, _] IO) s =
+  (extern dbl_writeFile : Int -> String ->[IO] Result Int OsErr) fd s
+    >.unwrapErr
 
 {## Flushes the buffer to the file and syncs it with the disk. ##}
 pub let flushFile ((File {fd}) : File [Wr, _] IO) =
@@ -195,41 +203,38 @@ pub let flushFileErr {~onError} ((File {fd} : File [Wr, _] IO)) =
 pub let seekFile {?opt} ((File {fd}) : File _ IO) n =
   let opt =
     match opt with
-    | None          => 1
-    | Some SEEK_SET => 0
-    | Some SEEK_CUR => 1
-    | Some SEEK_END => 2
+    | Some v => v.toInt
+    | None   => 1
     end
   in
-  (extern dbl_seek : Int -> Int -> Int ->[IO] Result Unit OsErr) fd n opt
+  (extern dbl_seek : Int -> Int -> Int ->[IO] Result Int OsErr) fd n opt
 
 {## Changes the position of the cursor. Calls `~onError` on failure. ##}
 pub let seekFileErr {?opt, ~onError} ((File {fd} : File _ IO)) n =
   let opt =
     match opt with
-    | None          => 1
-    | Some SEEK_SET => 0
-    | Some SEEK_CUR => 1
-    | Some SEEK_END => 2
+    | Some v => v.toInt
+    | None   => 1
     end
-  let f = (extern dbl_seek : Int -> Int -> Int ->[IO] Result Unit OsErr) in
+  let f = (extern dbl_seek : Int -> Int -> Int ->[IO] Result Int OsErr) in
   (f fd n opt).unwrapErr
 
 {## Returns the position of the cursor. ##}
 pub let tellFile ((File {fd}) : File _ IO) =
-  (extern dbl_tell : Int ->[IO] Result Int OsErr) fd
+  (extern dbl_seek : Int -> Int -> Int ->[IO] Result Int OsErr) fd 0 1
 
 {## Returns the position of the cursor. Calls `~onError` on failure. ##}
 pub let tellFileErr {~onError} ((File {fd}) : File _ IO) =
-  ((extern dbl_tell : Int ->[IO] Result Int OsErr) fd).unwrapErr
+  ((extern dbl_seek : Int -> Int -> Int ->[IO] Result Int OsErr) fd 0 1)
+    >.unwrapErr
 
 {## Resets the cursor to beginning of the file. ##}
 pub let resetCursor ((File {fd}) : File _ IO) =
-  (extern dbl_seek : Int -> Int -> Int ->[IO] Result Unit OsErr) fd 0 0
+  (extern dbl_seek : Int -> Int -> Int ->[IO] Result Int OsErr) fd 0 0
 
 {## Resets the cursor to beginning of the file. Calls `~onError` on failure. ##}
 pub let resetCursorErr {~onError} ((File {fd}) : File _ IO) =
-  let f = (extern dbl_seek : Int -> Int -> Int ->[IO] Result Unit OsErr) in
+  let f = (extern dbl_seek : Int -> Int -> Int ->[IO] Result Int OsErr) in
   (f fd 0 0).unwrapErr
 
 {## Checks if the cursor is currently at the end of the file. ##}

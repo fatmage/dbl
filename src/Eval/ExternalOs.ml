@@ -47,30 +47,11 @@ int_fun_try (
 let readFile = int_fun (fun fd ->
   int_fun_try (
     fun n ->
+      if n < 0 || n > Sys.max_string_length then
+        failwith "Invalid byte count: dbl_readFile"
     let buf = Bytes.create n in
     let c = Unix.read (Obj.magic fd) buf 0 n in
     VStr (Bytes.to_string @@ Bytes.sub buf 0 c )))
-
-let readLine = int_fun_try (fun fd ->
-  let fd = Obj.magic fd in
-  let res_buffer = Buffer.create 80 in
-  let char_buf = Bytes.create 1 in
-  let rec read_loop () =
-    if Unix.read fd char_buf 0 1 = 0 then
-      if Buffer.length res_buffer = 0 then
-        of_option None
-      else
-        of_option (Some (VStr (Buffer.contents res_buffer)))
-    else
-      let c = Bytes.get char_buf 0 in
-      if c = '\n' then
-        of_option (Some (VStr (Buffer.contents res_buffer)))
-      else begin
-        Buffer.add_char res_buffer c;
-        read_loop ()
-      end
-      in
-      read_loop ())
 
 let seek = int_fun (fun fd ->
   int_fun (fun pos ->
@@ -82,6 +63,9 @@ let seek = int_fun (fun fd ->
         | 2 -> SEEK_END
         | _ -> failwith "Invalid argument: dbl_seek"
       in
+      let n = Unix.lseek (Obj.magic fd) pos opt
+      match  with
+      | n
       VNum (Unix.lseek (Obj.magic fd) pos opt))))
 
 let isEof = int_fun_try (fun fd ->
@@ -111,7 +95,6 @@ let extern_os_seq =
     "dbl_openFile",  openFile;
     "dbl_closeFile", int_fun_try (fun fd -> Unix.close @@ Obj.magic fd; v_unit);
     "dbl_readFile",  readFile;
-    "dbl_readLine",  readLine;
     "dbl_writeFile", int_fun (fun fd -> str_fun_try (fun s ->
       let buf = Bytes.of_string s in
       VNum (Unix.single_write (Obj.magic fd) buf 0 (String.length s))));
