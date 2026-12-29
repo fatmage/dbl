@@ -35,27 +35,53 @@ let getArgv () =
   let argv = Array.of_list !DblConfig.prog_args in
   of_list (Array.map (fun s -> VStr s) argv |> Array.to_list)
 
-let openFile = str_fun (fun s ->
-int_fun_try (
-  fun n ->
-  match n with
-  | 0 -> VNum (Obj.magic @@ openfile s [O_RDONLY] 0)
-  | 1 -> VNum (Obj.magic @@ openfile s [O_WRONLY; O_CREAT] 0o640)
-  | 2 -> VNum (Obj.magic @@ openfile s [O_RDWR; O_CREAT] 0o640)
-  | _ -> failwith "Invalid argument: dbl_openFile"))
+let descriptors = Hashtbl.create 32
+let next_id = ref 3
 
-let readFile = int_fun (fun fd ->
-  int_fun_try (
-    fun n ->
-      if n < 0 || n > Sys.max_string_length then
-        failwith "Invalid byte count: dbl_readFile";
+let () =
+  Hashtbl.add descriptors 0 Unix.stdin;
+  Hashtbl.add descriptors 1 Unix.stdout;
+  Hashtbl.add descriptors 2 Unix.stderr
+
+let get_file id =
+  match Hashtbl.find_opt descriptors id with
+  | Some fd -> fd
+  | None -> failwith "Invalid or closed file handle"
+
+let openFile = str_fun (fun path ->
+  int_fun_try (fun mode ->
+    let flags =
+      match mode with
+      | 0 -> [O_RDONLY]
+      | 1 -> [O_WRONLY; O_CREAT]
+      | 2 -> [O_RDWR; O_CREAT]
+      | _ -> failwith "Invalid argument: dbl_openFile"
+    in
+    if !next_id = max_int then failwith "File handle IDs exhausted";
+    let fd = Unix.openfile path flags 0o640 in
+    let id = !next_id in
+    incr next_id;
+    Hashtbl.add descriptors id fd;
+    VNum id))
+
+let closeFile = int_fun_try (fun id ->
+  let fd = get_file id in
+  Hashtbl.remove descriptors id;
+  Unix.close fd;
+  v_unit)
+
+let readFile = int_fun (fun id ->
+  int_fun_try (fun n ->
+    if n < 0 || n > Sys.max_string_length then
+      failwith "Invalid byte count: dbl_readFile";
+    let fd = get_file id in
     let buf = Bytes.create n in
-    let c = Unix.read (Obj.magic fd) buf 0 n in
-    VStr (Bytes.to_string @@ Bytes.sub buf 0 c )))
+    let c = Unix.read fd buf 0 n in
+    VStr (Bytes.to_string @@ Bytes.sub buf 0 c)))
 
-let seek = int_fun (fun fd ->
+let seek = int_fun (fun id ->
   int_fun (fun pos ->
-    int_fun_try ( fun opt ->
+    int_fun_try (fun opt ->
       let opt =
         match opt with
         | 0 -> SEEK_SET
@@ -63,10 +89,11 @@ let seek = int_fun (fun fd ->
         | 2 -> SEEK_END
         | _ -> failwith "Invalid argument: dbl_seek"
       in
-      let _ = Unix.lseek (Obj.magic fd) pos opt in v_unit)))
+      ignore (Unix.lseek (get_file id) pos opt);
+      v_unit)))
 
-let isEof = int_fun_try (fun fd ->
-  let fd = Obj.magic fd in
+let isEof = int_fun_try (fun id ->
+  let fd = get_file id in
   let curr_pos = Unix.lseek fd 0 SEEK_CUR in
   let stats = Unix.fstat fd in
   of_bool (curr_pos >= stats.st_size))
@@ -90,15 +117,16 @@ let extern_os_seq =
     (* TODO: remove of_float after adding floats *)
     "dbl_getUnixTime", unit_fun (fun () -> VNum (Unix.time () |> Int.of_float));
     "dbl_openFile",  openFile;
-    "dbl_closeFile", int_fun_try (fun fd -> Unix.close @@ Obj.magic fd; v_unit);
+    "dbl_closeFile", closeFile;
     "dbl_readFile",  readFile;
-    "dbl_writeFile", int_fun (fun fd -> str_fun_try (fun s ->
+    "dbl_writeFile", int_fun (fun id -> str_fun_try (fun s ->
+      let fd = get_file id in
       let buf = Bytes.of_string s in
-      VNum (Unix.single_write (Obj.magic fd) buf 0 (String.length s))));
-    "dbl_flush", int_fun_try (fun fd -> Unix.fsync @@ Obj.magic fd; v_unit);
+      VNum (Unix.single_write fd buf 0 (String.length s))));
+    "dbl_flush", int_fun_try (fun id -> Unix.fsync @@ get_file id; v_unit);
     "dbl_seek",  seek;
-    "dbl_tell",  int_fun_try (fun fd ->
-      VNum (Unix.lseek (Obj.magic fd) 0 SEEK_CUR));
+    "dbl_tell",  int_fun_try (fun id ->
+      VNum (Unix.lseek (get_file id) 0 SEEK_CUR));
     "dbl_isEof",      isEof;
     "dbl_stdinFile",  unit_fun (fun _ -> VNum 0);
     "dbl_stdoutFile", unit_fun (fun _ -> VNum 1);

@@ -99,6 +99,25 @@ let _ =
     (fn () => openFileInErr "test/tmp/__nonexistent"));
   assertFalse (fileExists "test/tmp/__nonexistent")
 
+# A closed handle stays invalid even when the OS reuses its descriptor.
+let _ =
+  let path = "test/tmp/reopened"
+  let old = unwrapRes (openFile path) in
+  unwrapRes old.close;
+  let current = unwrapRes (openFile path) in
+  assertFalse (checkOk (old.write "stale"));
+  assertFalse (checkOk (old.read 1));
+  assertFalse (checkOk (old.seek 1));
+  assertFalse (checkOk old.tell);
+  assertFalse (checkOk old.isEof);
+  assertFalse (checkOk old.flush);
+  assertFalse (checkOk old.close);
+  assertFalse (old == current);
+  assertEq 0 (unwrapRes current.tell);
+  assertEq 2 (unwrapRes (current.write "ok"));
+  unwrapRes current.close;
+  unwrapRes (removeFile path)
+
 # Reading
 let _ =
   let str1 = "abcdefghijklmnopqrstuvwxyz"
