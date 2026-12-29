@@ -48,7 +48,7 @@ let readFile = int_fun (fun fd ->
   int_fun_try (
     fun n ->
       if n < 0 || n > Sys.max_string_length then
-        failwith "Invalid byte count: dbl_readFile"
+        failwith "Invalid byte count: dbl_readFile";
     let buf = Bytes.create n in
     let c = Unix.read (Obj.magic fd) buf 0 n in
     VStr (Bytes.to_string @@ Bytes.sub buf 0 c )))
@@ -63,10 +63,7 @@ let seek = int_fun (fun fd ->
         | 2 -> SEEK_END
         | _ -> failwith "Invalid argument: dbl_seek"
       in
-      let n = Unix.lseek (Obj.magic fd) pos opt
-      match  with
-      | n
-      VNum (Unix.lseek (Obj.magic fd) pos opt))))
+      let _ = Unix.lseek (Obj.magic fd) pos opt in v_unit)))
 
 let isEof = int_fun_try (fun fd ->
   let fd = Obj.magic fd in

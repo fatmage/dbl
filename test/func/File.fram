@@ -101,7 +101,6 @@ let _ =
 
 # Reading
 let _ =
-  # read
   let str1 = "abcdefghijklmnopqrstuvwxyz"
   let str2 = "0123456789"
   let f = unwrapRes (openFileIn "test/data/FileIOTest.txt") in
@@ -111,28 +110,6 @@ let _ =
   let f = unwrapRes (openFileIn "test/data/empty.txt") in
   assertEq "" (unwrapRes (f.read 1000));
   assertEq "" ((f.readErr {~onError = fn () => "err"} 1000));
-  unwrapRes f.close;
-
-  # readLine
-  let f = unwrapRes (openFileIn "test/data/ReadLineTest.txt") in
-  let l1 = "Lorem ipsum dolor sit amet, consectetur adipiscing elit."
-  let l2 = "Morbi a elit sed nunc sagittis tristique."
-  let l3 = ""
-  let l4 =
-    "Class aptent taciti sociosqu ad litora torquent " +
-    "per conubia nostra, per inceptos himenaeos."
-  in
-  assertEq (Some l1) (unwrapRes f.readLine);
-  assertEq (Some l2) (unwrapRes f.readLine);
-  assertEq (Some l3) (f.readLineErr {~onError = fn () => None});
-  assertEq (Some l4) (f.readLineErr {~onError = fn () => None});
-  let rec aux {~onError} n =
-    if n == 0
-    then ()
-    else (let _ = f.readLineErr in aux (n-1))
-  let _ = (aux {~onError = impossible} 10) in
-  assertEq None (unwrapRes f.readLine);
-  assertEq None (f.readLineErr {~onError = fn () => Some ""});
   unwrapRes f.close
 
 # Cursor manipulation
