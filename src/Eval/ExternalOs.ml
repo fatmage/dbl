@@ -49,20 +49,21 @@ let get_file id =
   | None -> failwith "Invalid or closed file handle"
 
 let openFile = str_fun (fun path ->
-  int_fun_try (fun mode ->
-    let flags =
-      match mode with
-      | 0 -> [O_RDONLY]
-      | 1 -> [O_WRONLY; O_CREAT]
-      | 2 -> [O_RDWR; O_CREAT]
-      | _ -> failwith "Invalid argument: dbl_openFile"
-    in
-    if !next_id = max_int then failwith "File handle IDs exhausted";
-    let fd = Unix.openfile path flags 0o640 in
-    let id = !next_id in
-    incr next_id;
-    Hashtbl.add descriptors id fd;
-    VNum id))
+  int_fun (fun mode ->
+    int_fun_try (fun perm ->
+      let flags =
+        match mode with
+        | 0 -> [O_RDONLY]
+        | 1 -> [O_WRONLY; O_CREAT]
+        | 2 -> [O_RDWR; O_CREAT]
+        | _ -> failwith "Invalid argument: dbl_openFile"
+      in
+      if !next_id = max_int then failwith "File handle IDs exhausted";
+      let fd = Unix.openfile path flags perm in
+      let id = !next_id in
+      incr next_id;
+      Hashtbl.add descriptors id fd;
+      VNum id)))
 
 let closeFile = int_fun_try (fun id ->
   let fd = get_file id in

@@ -70,7 +70,13 @@ data FPerm = FPerm of
 pub let FPerm { Rd, Wr } =
   (extern dbl_abstrType : Unit ->[IO] FPerm) ()
 
-## File data type.
+{##
+  Represents a file handle.
+  `P` is a set of phantom effects that specifies which operations are
+  permitted. Use `Rd` for reading, `Wr` for writing, or `[Rd, Wr]` for both.
+  `E` is the effect associated with operations on the file.
+  All file operations currently use `IO`.
+##}
 abstr data File P E = File of { fd : Int }
 
 ## Seek option data type.
@@ -100,55 +106,61 @@ pub let stderr : File Wr IO =
 
 ## ### Opening and closing
 
+let openFileRaw =
+  extern dbl_openFile : String -> Int -> Int ->[IO] Result Int OsErr
+
 {## Opens a file for reading. ##}
 pub let openFileIn p : Result (File Rd IO) OsErr =
-  match (extern dbl_openFile : String -> Int ->[IO] Result Int OsErr) p 0 with
+  match openFileRaw p 0 0 with
   | Ok fd => Ok (File {fd})
   | Err e => Err e
   end
 
 {## Opens a file for reading. Calls `~onError` on failure. ##}
-pub let openFileInErr { ~onError } p : File Rd IO =
-  match (extern dbl_openFile : String -> Int ->[IO] Result Int OsErr) p 0 with
-  | Ok fd => File {fd}
-  | Err _ => ~onError ()
-  end
+pub let openFileInErr {~onError} p : File Rd IO = (openFileIn p).unwrapErr
 
-{## Opens a file for writing. ##}
-pub let openFileOut p : Result (File Wr IO) OsErr =
-  match (extern dbl_openFile : String -> Int ->[IO] Result Int OsErr) p 1 with
+{##
+  Opens a file for writing. For new files, `perm` defaults to `0o640`.
+  Existing files retain their permissions.
+##}
+pub let openFileOut {?perm : Int} p : Result (File Wr IO) OsErr =
+  match openFileRaw p 1 (perm.unwrapOr 0o640) with
   | Ok fd => Ok (File {fd})
   | Err e => Err e
   end
 
-{## Opens a file for writing. Calls `~onError` on failure. ##}
-pub let openFileOutErr {~onError} p : File Wr IO =
-  match (extern dbl_openFile : String -> Int ->[IO] Result Int OsErr) p 1 with
-  | Ok fd => File {fd}
-  | Err _ => ~onError ()
-  end
+{##
+  Opens a file for writing. Calls `~onError` on failure.
+  Uses the same creation permissions as `openFileOut`.
+##}
+pub let openFileOutErr {?perm : Int, ~onError} p : File Wr IO =
+  (openFileOut {?perm = perm} p).unwrapErr
 
-{## Opens a file for both reading and writing. ##}
-pub let openFile p : Result (File [Rd, Wr] IO) OsErr =
-  match (extern dbl_openFile : String -> Int ->[IO] Result Int OsErr) p 2 with
+{##
+  Opens a file for reading and writing.
+  For new files, `perm` defaults to `0o640`.
+  Existing files retain their permissions.
+##}
+pub let openFile {?perm : Int} p : Result (File [Rd, Wr] IO) OsErr =
+  match openFileRaw p 2 (perm.unwrapOr 0o640) with
   | Ok fd => Ok (File {fd})
   | Err e => Err e
   end
 
-{## Opens a file for both reading and writing. Calls `~onError` on failure. ##}
-pub let openFileErr {~onError} p : File [Rd, Wr] IO =
-  match (extern dbl_openFile : String -> Int ->[IO] Result Int OsErr) p 2 with
-  | Ok fd => File {fd}
-  | Err _ => ~onError ()
-  end
+{##
+  Opens a file for reading and writing. Calls `~onError` on failure.
+  Uses the same creation permissions as `openFile`.
+##}
+pub let openFileErr {?perm : Int, ~onError} p : File [Rd, Wr] IO =
+  (openFile {?perm = perm} p).unwrapErr
 
 {## Closes a file. ##}
 pub let closeFile ((File {fd}) : File _ IO) =
   (extern dbl_closeFile : Int ->[IO] Result Unit OsErr) fd
 
 {## Closes a file. Calls `~onError` on failure. ##}
-pub let closeFileErr {~onError} ((File {fd}) : File _ IO) =
-  ((extern dbl_closeFile : Int ->[IO] Result Unit OsErr) fd).unwrapErr
+pub let closeFileErr {~onError} (f : File _ IO) =
+  (closeFile f).unwrapErr
 
 ## ### Reading
 
@@ -157,8 +169,8 @@ pub let readFile ((File {fd}) : File [Rd, _] IO) n =
   (extern dbl_readFile : Int -> Int ->[IO] Result String OsErr) fd n
 
 {## Reads up to `n` bytes from a file. Calls `~onError` on failure. ##}
-pub let readFileErr {~onError} ((File {fd}) : File [Rd, _] IO) n =
-  ((extern dbl_readFile : Int -> Int ->[IO] Result String OsErr) fd n).unwrapErr
+pub let readFileErr {~onError} (f : File [Rd, _] IO) n =
+  (readFile f n).unwrapErr
 
 ## ### Writing
 
@@ -167,9 +179,8 @@ pub let writeFile ((File {fd}) : File [Wr, _] IO) str =
   (extern dbl_writeFile : Int -> String ->[IO] Result Int OsErr) fd str
 
 {## Writes a string to a file. Calls `~onError` on failure. ##}
-pub let writeFileErr {~onError} ((File {fd}) : File [Wr, _] IO) s =
-  (extern dbl_writeFile : Int -> String ->[IO] Result Int OsErr) fd s
-    >.unwrapErr
+pub let writeFileErr {~onError} (f : File [Wr, _] IO) s =
+  (writeFile f s).unwrapErr
 
 {## Flushes the buffer to the file and syncs it with the disk. ##}
 pub let flushFile ((File {fd}) : File [Wr, _] IO) =
@@ -179,8 +190,8 @@ pub let flushFile ((File {fd}) : File [Wr, _] IO) =
   Flushes the buffer to the file and syncs it with the disk.
   Calls `~onError` on failure.
 ##}
-pub let flushFileErr {~onError} ((File {fd} : File [Wr, _] IO)) =
-  ((extern dbl_flush : Int ->[IO] Result Unit OsErr) fd).unwrapErr
+pub let flushFileErr {~onError} (f : File [Wr, _] IO) =
+  (flushFile f).unwrapErr
 
 ## ### Control
 
@@ -195,31 +206,24 @@ pub let seekFile {?opt : SeekOption} ((File {fd}) : File _ IO) n =
   (extern dbl_seek : Int -> Int -> Int ->[IO] Result Unit OsErr) fd n opt
 
 {## Changes the position of the cursor. Calls `~onError` on failure. ##}
-pub let seekFileErr {?opt : SeekOption, ~onError} ((File {fd} : File _ IO)) n =
-  let opt =
-    match opt with
-    | Some v => v.toInt
-    | None   => 1
-    end
-  let f = (extern dbl_seek : Int -> Int -> Int ->[IO] Result Unit OsErr) in
-  (f fd n opt).unwrapErr
+pub let seekFileErr {?opt : SeekOption, ~onError} (f : File _ IO) n =
+  (seekFile {?opt = opt} f n).unwrapErr
 
 {## Returns the position of the cursor. ##}
 pub let tellFile ((File {fd}) : File _ IO) =
   (extern dbl_tell : Int ->[IO] Result Int OsErr) fd
 
 {## Returns the position of the cursor. Calls `~onError` on failure. ##}
-pub let tellFileErr {~onError} ((File {fd}) : File _ IO) =
-  ((extern dbl_tell : Int ->[IO] Result Int OsErr) fd).unwrapErr
+pub let tellFileErr {~onError} (f : File _ IO) =
+  (tellFile f).unwrapErr
 
 {## Resets the cursor to beginning of the file. ##}
 pub let resetCursor ((File {fd}) : File _ IO) =
   (extern dbl_seek : Int -> Int -> Int ->[IO] Result Unit OsErr) fd 0 0
 
 {## Resets the cursor to beginning of the file. Calls `~onError` on failure. ##}
-pub let resetCursorErr {~onError} ((File {fd}) : File _ IO) =
-  let f = (extern dbl_seek : Int -> Int -> Int ->[IO] Result Unit OsErr) in
-  (f fd 0 0).unwrapErr
+pub let resetCursorErr {~onError} (f : File _ IO) =
+  (resetCursor f).unwrapErr
 
 {## Checks if the cursor is currently at the end of the file. ##}
 pub let isEof ((File {fd}) : File [Rd, _] IO) =
@@ -229,8 +233,8 @@ pub let isEof ((File {fd}) : File [Rd, _] IO) =
   Checks if the cursor is currently at the end of the file.
   Calls `~onError` on failure.
 ##}
-pub let isEofErr {~onError} ((File {fd}) : File [Rd, _] IO) =
-  ((extern dbl_isEof : Int ->[IO] Result Bool OsErr) fd).unwrapErr
+pub let isEofErr {~onError} (f : File [Rd, _] IO) =
+  (isEof f).unwrapErr
 
 # Method definitions
 

@@ -99,6 +99,18 @@ let _ =
     (fn () => openFileInErr "test/tmp/__nonexistent"));
   assertFalse (fileExists "test/tmp/__nonexistent")
 
+# Custom creation permissions
+let _ =
+  let p = "test/tmp/permissions" in
+  unwrapRes (unwrapRes (openFile {perm = 0o600} p)).close;
+  unwrapRes (removeFile p);
+  unwrapRes (openFileErr {perm = 0o600} p).close;
+  unwrapRes (removeFile p);
+  unwrapRes (unwrapRes (openFileOut {perm = 0o600} p)).close;
+  unwrapRes (removeFile p);
+  unwrapRes (openFileOutErr {perm = 0o600} p).close;
+  unwrapRes (removeFile p)
+
 # A closed handle stays invalid even when the OS reuses its descriptor.
 let _ =
   let path = "test/tmp/reopened"
